@@ -340,3 +340,18 @@
   foreign `DB-NNN` fails the citation rung naming a row that was never ours. Port the reasoning
   and re-cite it against a local row, or state it without an ID. The same scan is why a row named
   in a config comment as a mere example silently becomes an implementation dependency.
+
+- D-032 [cited]: A reasoning model bills its thinking against the output cap, so a cap sized
+  for the visible answer can be spent before the answer starts. Observed live 2026-12-04:
+  `gemini-3.8-flash` narration thought 1150 of 1200 and streamed the tail of its own planning,
+  untagged by `thought`, as prose; `gemini-4-neon` thought 2379 of a 2600 GM cap (empty JSON,
+  MAX_TOKENS). Gemini 2.5+ and OpenAI reasoning models therefore get fixed headroom on every cap
+  and a light-thinking hint on prose calls, memoised off for a model that 400s on it; inline
+  `<think>` blocks from OpenAI-compatible servers are stripped; a capped stream is reported.
+
+- D-033 [cited]: Two glue bug classes from D-032's review. A filter over streamed text must be
+  prefix-monotone — each view a prefix of every later one — or the player keeps text the final
+  value retracts, and `continueNarration`, which rebuilds from deltas, saves it; so a judgement
+  that needs the whole response (an orphan closing tag) runs only on whole responses. And
+  cancelling a `ReadableStream` reader resolves the pending `read()` as `done` rather than
+  rejecting, so a watchdog that cancels must be checked after the read loop, not only in `catch`.

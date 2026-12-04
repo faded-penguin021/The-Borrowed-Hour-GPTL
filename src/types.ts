@@ -247,6 +247,7 @@ export interface StreamEvent {
   text?: string;
   usage?: { input: number; output: number };
   error?: string;
+  truncated?: boolean;
 }
 
 export interface BuildRequestParams {
@@ -260,6 +261,8 @@ export interface BuildRequestParams {
   apiKey?: string;
   cacheBreakpoint?: number;
   cacheKey?: string;
+  skipReasoningHint?: boolean;
+  bareCap?: boolean;
 }
 
 export interface ProviderRequest {

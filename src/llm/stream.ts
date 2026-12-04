@@ -105,6 +105,42 @@ export const normalizeChatMessages = (sys: string, msgs: ChatMessage[]): ChatMes
   } as ChatMessage))
 ];
 
+// Some OpenAI-compatible servers (Qwen on Groq/Cerebras, Ollama, LM Studio)
+// inline a reasoning model's chain of thought in `content` as <think>…</think>,
+// sometimes with the opening tag dropped. None of it is the answer. D-032.
+const THINK_OPEN = /<think(?:ing)?>/i;
+const THINK_CLOSE = /<\/think(?:ing)?>/i;
+const LEADING_THINK = /^\s*<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>\s*/i;
+const THINK_BLOCK = /<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi;
+
+// Tagged blocks only, and nothing else touched: every result is a prefix of
+// the result for any longer input, which is what lets a stream emit it. D-033.
+export const removeThinkBlocks = (text: string): string => {
+  const out = text.replace(LEADING_THINK, "").replace(THINK_BLOCK, "");
+  const open = out.search(THINK_OPEN);
+  return open === -1 ? out : out.slice(0, open);
+};
+
+// Whole responses can also be judged on an orphan closing tag (reasoning whose
+// opening tag the server dropped). A stream cannot: by the time the tag
+// arrives the reasoning before it has already been shown.
+export const stripThinkBlocks = (text: string): string => {
+  const out = removeThinkBlocks(text);
+  const close = THINK_CLOSE.exec(out);
+  return close ? out.slice(close.index + close[0].length).replace(/^\s+/, "") : out;
+};
+
+// The visible text of a stream so far: tagged blocks removed, and anything
+// that could still turn out to be one — a trailing fragment of an opening
+// tag, or a whitespace-only lead-in to a first block — held back.
+export const streamVisibleText = (raw: string): string => {
+  let visible = removeThinkBlocks(raw);
+  const lt = visible.lastIndexOf("<");
+  if (lt !== -1 && "<thinking>".startsWith(visible.slice(lt).toLowerCase()))
+    visible = visible.slice(0, lt);
+  return visible.trim() ? visible : "";
+};
+
 export const extractChatText = (data: unknown): string => {
   const d = data as ChatResponse;
   const chunks: string[] = [];
@@ -115,8 +151,8 @@ export const extractChatText = (data: unknown): string => {
     else
       chunks.push(normalizeContent(content));
   }
-  return chunks.join(`
-`).trim();
+  return stripThinkBlocks(chunks.join(`
+`)).trim();
 };
 
 export const sseEventData = (rawEvent: string): string => {
@@ -135,7 +171,7 @@ export const parseChatStreamEvent = (rawEvent: string): StreamEvent | null => {
   if (!data || data === "[DONE]")
     return null;
   let json: {
-    choices?: Array<{ delta?: { content?: unknown } }>;
+    choices?: Array<{ delta?: { content?: unknown }; finish_reason?: unknown }>;
     usage?: { prompt_tokens?: number; input_tokens?: number; completion_tokens?: number; output_tokens?: number };
     error?: { message?: string };
   };
@@ -148,6 +184,8 @@ export const parseChatStreamEvent = (rawEvent: string): StreamEvent | null => {
   const delta = json.choices?.[0]?.delta?.content;
   if (typeof delta === "string" && delta)
     out.text = delta;
+  if (json.choices?.[0]?.finish_reason === "length")
+    out.truncated = true;
   if (json.usage)
     out.usage = {
       input: json.usage.prompt_tokens || json.usage.input_tokens || 0,

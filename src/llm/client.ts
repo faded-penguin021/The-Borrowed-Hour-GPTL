@@ -3,6 +3,7 @@ import { PROVIDERS, PROVIDER_META, getProviderKey, applyProxyToRequest } from ".
 import { GM_TOOL } from "./tools";
 import { scrubSecrets, extractApiErrorMessage, BorrowedError, httpStatusHint } from "./errors";
 import { createRateLimiter } from "./rateLimiter";
+import { removeThinkBlocks, streamVisibleText } from "./stream";
 import { dlog } from "../debug/debugLog";
 
 interface UsageData {
@@ -72,6 +73,14 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
   // OpenAI flagships do). Remembered per provider:model so later calls omit the
   // parameter up front instead of re-paying a failed round-trip every turn.
   const tempRejected = new Set<string>();
+  // Same memo for a model that 400-rejects the light-thinking hint (Gemini
+  // thinkingLevel, OpenAI reasoning.effort — D-032): the request is still
+  // sound without it, only heavier on thinking.
+  const reasoningHintRejected = new Set<string>();
+  const sentReasoningHint = (body: Record<string, unknown>): boolean =>
+    !!body.reasoning || !!(body.generationConfig as { thinkingConfig?: unknown } | undefined)?.thinkingConfig;
+  const rejectsReasoningHint = (body: Record<string, unknown>, status: number, errBody: string | null) =>
+    status === 400 && sentReasoningHint(body) && /thinking|reasoning/i.test(errBody || "");
 
   const callAPI = async (sys: string, msgs: ChatMessage[], useTool = false, engine: EngineConfig = getDefaultEngine(), maxTokens = 3000, temperature = 0.6, signal: AbortSignal | null = null, tool: ToolDefinition = GM_TOOL, cacheBreakpoint?: number, cacheKey?: string): Promise<string> => {
     await limiter.acquire(signal ?? undefined);
@@ -84,6 +93,7 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
     }
     const proxied = !!getProxyUrl?.()?.trim();
     let temp: number | undefined = tempRejected.has(`${providerId}:${model}`) ? undefined : temperature;
+    let skipReasoningHint = reasoningHintRejected.has(`${providerId}:${model}`);
     const RETRYABLE = provider.retryable;
     const MAX_RETRIES = 2;
     let res: Response | null = null;
@@ -101,7 +111,7 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
       try {
         apiKey = await getProviderKey(providerId as ProviderId, { allowMissing: proxied });
         request = provider.buildRequest({
-          sys, msgs, useTool, model, maxTokens, temperature: temp, tool, apiKey, cacheBreakpoint, cacheKey
+          sys, msgs, useTool, model, maxTokens, temperature: temp, tool, apiKey, cacheBreakpoint, cacheKey, skipReasoningHint
         });
       } catch (e) {
         if (e instanceof BorrowedError) throw e;
@@ -129,6 +139,14 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
           res = null;
           // A deterministic parameter fix, not a transient fault — retry
           // immediately without spending one of the transient-error attempts.
+          attempt--;
+          continue;
+        }
+        if (!skipReasoningHint && rejectsReasoningHint(request.body, res.status, lastBodySnippet)) {
+          skipReasoningHint = true;
+          reasoningHintRejected.add(`${providerId}:${model}`);
+          lastErr = new BorrowedError("The hour falters.", `${meta.name} rejected the light-thinking hint for this model; retrying without it.`);
+          res = null;
           attempt--;
           continue;
         }
@@ -195,6 +213,7 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
     const parseStreamEvent = provider.parseStreamEvent.bind(provider);
     const proxied = !!getProxyUrl?.()?.trim();
     let temp: number | undefined = tempRejected.has(`${providerId}:${model}`) ? undefined : temperature;
+    let skipReasoningHint = reasoningHintRejected.has(`${providerId}:${model}`);
     const RETRYABLE = provider.retryable;
     const MAX_RETRIES = 2;
     let lastErr: BorrowedError | null = null;
@@ -208,7 +227,7 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
       let apiKey: string | null;
       try {
         apiKey = await getProviderKey(providerId as ProviderId, { allowMissing: proxied });
-        request = buildStreamRequest({ sys, msgs, model, maxTokens, temperature: temp, apiKey });
+        request = buildStreamRequest({ sys, msgs, model, maxTokens, temperature: temp, apiKey, skipReasoningHint });
       } catch (e) {
         if (e instanceof BorrowedError) throw e;
         const caught = e as ThrownError;
@@ -247,6 +266,13 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
           attempt--;
           continue;
         }
+        if (!skipReasoningHint && rejectsReasoningHint(request.body, res.status, bodySnippet)) {
+          skipReasoningHint = true;
+          reasoningHintRejected.add(`${providerId}:${model}`);
+          lastErr = new BorrowedError("The hour falters.", `${meta.name} rejected the light-thinking hint for this model; retrying without it.`);
+          attempt--;
+          continue;
+        }
         const hint = httpStatusHint(res.status, meta.name);
         const apiMsg = extractApiErrorMessage(bodySnippet);
         const detailedHint = apiMsg ? `${hint} ${meta.name} said: ${apiMsg}` : hint;
@@ -258,7 +284,17 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
       if (!res.body) {
         throw new BorrowedError("The hour falters.", `${meta.name} returned no readable stream body.`);
       }
+      // `raw` is everything the model sent; `full` is the visible prose emitted
+      // so far (think blocks withheld — D-032), and is what callers ever see.
+      let raw = "";
       let full = "";
+      const emitVisible = (visible: string) => {
+        if (visible.length > full.length && visible.startsWith(full)) {
+          onDelta(visible.slice(full.length));
+          full = visible;
+        }
+      };
+      let truncated = false;
       let usage: { input?: number; output?: number } | null = null;
       const reader = res.body.getReader();
       const decoder = new TextDecoder;
@@ -287,9 +323,10 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
         if (parsed.usage) usage = (Object.assign(usage || {}, parsed.usage) as { input?: number; output?: number });
         if (parsed.error)
           throw new BorrowedError("The hour falters.", `${meta.name} reported an error mid-stream: ${parsed.error}`);
+        if (parsed.truncated) truncated = true;
         if (parsed.text) {
-          full += parsed.text;
-          onDelta(parsed.text);
+          raw += parsed.text;
+          emitVisible(streamVisibleText(raw));
         }
       };
       armStall();
@@ -306,7 +343,11 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
             handleEvent(rawEvent);
           }
         }
+        // A stall cancels the reader, which ends read() as `done` rather than
+        // rejecting it — without this a stalled stream returned as finished. D-033.
+        if (stalled) throw new Error("stream stalled");
         handleEvent(buffer);
+        emitVisible(removeThinkBlocks(raw));
       } catch (e) {
         try { reader.cancel(); } catch {}
         const caught = e as ThrownError;
@@ -326,7 +367,15 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
         if (usage) onUsage((usage as { input?: number; output?: number }).input || 0, (usage as { input?: number; output?: number }).output || 0);
       }
       if (!full.trim())
-        throw new BorrowedError("The page came back blank.", `${meta.name} returned an empty narration stream.`);
+        throw new BorrowedError("The page came back blank.", `${meta.name} returned an empty narration stream${truncated ? " (it hit its output limit before writing any prose)" : ""}.`);
+      // A capped stream stops mid-sentence; surface it with the partial so the
+      // game offers to continue instead of finalizing a cut-off passage.
+      if (truncated) {
+        const err: BorrowedError & { partial?: string; truncated?: boolean } = new BorrowedError("The hour falters.", `The ${meta.name} narration hit its output limit (${maxTokens} tokens) before it finished.`);
+        err.partial = full;
+        err.truncated = true;
+        throw err;
+      }
       return full;
     }
     throw lastErr || new BorrowedError("The hour falters.", "Unknown failure.");
