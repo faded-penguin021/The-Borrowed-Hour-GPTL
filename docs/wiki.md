@@ -61,7 +61,7 @@ Mistral's free tier on the experimental API is generous enough for repeated per-
 
 | Provider | Models |
 |---|---|
-| **Gemini** | `gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite` |
+| **Gemini** | `gemini-4-argon`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.5-flash-lite` |
 | **OpenAI** | `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna` |
 | **Claude** | `claude-fable-5-2`, `claude-fable-5-1`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-sonnet-5`, `claude-haiku-5-5`, `claude-haiku-4-5-20251001` |
 | **DeepSeek** | `deepseek-flash`, `deepseek-v4-pro` |

@@ -60,7 +60,8 @@ Real-provider / on-device behavior is owner-verified.
 
 1. **#213 (`typescript` 6.0.3→7.0.2) is upstream-blocked.** `typescript-eslint` 8.65.0
    declares `peer typescript >=4.8.4 <6.1.0`, so `npm ci` can't resolve and no rung runs.
-   `overrides` / `--legacy-peer-deps` is not the move. Observed still blocked 2026-09-05.
+   `overrides` / `--legacy-peer-deps` is not the move. Observed still blocked 2026-12-04
+   (`typescript-eslint` 8.74.0). It is excluded from the `npm-major` Dependabot group.
    Check: `npm view typescript-eslint peerDependencies.typescript` — a range admitting 7.x
    means it is unblocked; re-run the ladder and close this.
 
@@ -119,6 +120,12 @@ story ledger holds continuity past a history prune at turn 40+.
 
 One line per shipped change or completed unit (newest first). Detail lives in git; the
 durable lessons live in `docs/LEDGER.md`.
+
+- 2026-12-04 — **Dependabot monthly + fully grouped; Gemini 4 Neon/Hydrogen catalogued.**
+  Owner asked for grouped, monthly dependency updates: npm majors now share an `npm-major`
+  group (`typescript` excluded while its 7.x is upstream-blocked, so it can't hold the group
+  red) and security updates share `npm-security`. `gemini-4-neon` / `gemini-4-hydrogen` added
+  as paid after confirming the native ids in Google's model docs and on OpenRouter.
 
 - 2026-11-05 — **Model catalogue refresh + `check-models` candidate truncation fixed.** The
   detector capped candidates at 8 per vendor in alphabetical order with no notice, which hid
