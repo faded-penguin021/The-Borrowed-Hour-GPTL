@@ -48,6 +48,27 @@ const geminiIgnoresSampling = (model: string): boolean => {
   return major > 3 || (major === 3 && minor >= 5);
 };
 
+// Gemini 2.5+ and OpenAI's reasoning models think before answering, and the
+// thinking is billed against the output cap: a heavy thinker can spend the
+// whole cap and return an empty or cut-off answer whose visible tail, on
+// Gemini, is its own planning. Callers' maxTokens means the visible answer, so
+// the thinking gets its own headroom on top; prose calls also ask for light
+// thinking. D-032.
+export const REASONING_HEADROOM = 8192;
+const openaiReasons = (model: string): boolean => /^(?:gpt-(?:[5-9]|\d{2,})|o\d)/.test(model);
+const geminiVersion = (model: string): [number, number] | null => {
+  const m = /^gemini-(\d+)(?:\.(\d+))?/.exec(model);
+  return m ? [Number(m[1]), Number(m[2] ?? 0)] : null;
+};
+const geminiThinks = (model: string): boolean => {
+  const v = geminiVersion(model);
+  return !!v && (v[0] > 2 || (v[0] === 2 && v[1] >= 5));
+};
+const geminiTakesThinkingLevel = (model: string): boolean => {
+  const v = geminiVersion(model);
+  return !!v && v[0] >= 3;
+};
+
 const normalizeGeminiMessages = (msgs: ChatMessage[]) => msgs.map((m) => ({
   role: m.role === "assistant" ? "model" : "user",
   parts: [{ text: normalizeContent(m.content) }]
@@ -349,14 +370,17 @@ export const PROVIDERS: Record<string, ProviderAdapter> = {
   openai: {
     toolUse: true,
     retryable: new Set([408, 409, 429, 500, 502, 503, 504]),
-    buildRequest({ sys, msgs, useTool, model, maxTokens, temperature, tool, apiKey }: BuildRequestParams): ProviderRequest {
+    buildRequest({ sys, msgs, useTool, model, maxTokens, temperature, tool, apiKey, skipReasoningHint }: BuildRequestParams): ProviderRequest {
+      const reasons = openaiReasons(model);
       const body: Record<string, unknown> = {
         model,
         input: normalizeOpenAIMessages(sys, msgs),
-        max_output_tokens: maxTokens
+        max_output_tokens: reasons && maxTokens !== undefined ? maxTokens + REASONING_HEADROOM : maxTokens
       };
       if (temperature !== undefined)
         body.temperature = temperature;
+      if (!useTool && !skipReasoningHint && reasons)
+        body.reasoning = { effort: "low" };
       if (useTool) {
         const t = tool as ToolDefinition;
         body.text = {
@@ -399,7 +423,7 @@ export const PROVIDERS: Record<string, ProviderAdapter> = {
       let json: {
         type?: string;
         delta?: unknown;
-        response?: { usage?: { input_tokens?: number; output_tokens?: number }; error?: { message?: string } };
+        response?: { usage?: { input_tokens?: number; output_tokens?: number }; error?: { message?: string }; incomplete_details?: { reason?: string } };
         message?: string;
       };
       try {
@@ -410,6 +434,8 @@ export const PROVIDERS: Record<string, ProviderAdapter> = {
       const out: StreamEvent = {};
       if (json.type === "response.output_text.delta" && typeof json.delta === "string")
         out.text = json.delta;
+      if (json.type === "response.incomplete" && json.response?.incomplete_details?.reason === "max_output_tokens")
+        out.truncated = true;
       if ((json.type === "response.completed" || json.type === "response.incomplete") && json.response?.usage)
         out.usage = {
           input: json.response.usage.input_tokens || 0,
@@ -433,10 +459,15 @@ export const PROVIDERS: Record<string, ProviderAdapter> = {
   gemini: {
     toolUse: true,
     retryable: new Set([408, 409, 429, 500, 502, 503, 504]),
-    buildRequest({ sys, msgs, useTool, model, maxTokens, temperature, tool, apiKey }: BuildRequestParams): ProviderRequest {
-      const generationConfig: Record<string, unknown> = { maxOutputTokens: maxTokens };
+    buildRequest({ sys, msgs, useTool, model, maxTokens, temperature, tool, apiKey, skipReasoningHint }: BuildRequestParams): ProviderRequest {
+      const thinks = geminiThinks(model);
+      const generationConfig: Record<string, unknown> = {
+        maxOutputTokens: thinks && maxTokens !== undefined ? maxTokens + REASONING_HEADROOM : maxTokens
+      };
       if (temperature !== undefined && !geminiIgnoresSampling(model))
         generationConfig.temperature = temperature;
+      if (!useTool && !skipReasoningHint && geminiTakesThinkingLevel(model))
+        generationConfig.thinkingConfig = { thinkingLevel: "low" };
       if (useTool) {
         generationConfig.responseMimeType = "application/json";
         generationConfig.responseJsonSchema = (tool as ToolDefinition).input_schema;
@@ -474,7 +505,7 @@ export const PROVIDERS: Record<string, ProviderAdapter> = {
       if (!data)
         return null;
       let json: {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: unknown }> } }>;
+        candidates?: Array<{ content?: { parts?: Array<{ text?: unknown }> }; finishReason?: string }>;
         usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
         error?: { message?: string };
       };
@@ -490,6 +521,8 @@ export const PROVIDERS: Record<string, ProviderAdapter> = {
           if (typeof part.text === "string")
             text += part.text;
         }
+        if (candidate.finishReason === "MAX_TOKENS")
+          out.truncated = true;
       }
       if (text)
         out.text = text;
@@ -575,7 +608,7 @@ export const PROVIDERS: Record<string, ProviderAdapter> = {
         return null;
       let json: {
         type?: string;
-        delta?: { type?: string; text?: unknown };
+        delta?: { type?: string; text?: unknown; stop_reason?: string };
         message?: { usage?: { input_tokens?: number; output_tokens?: number } };
         usage?: { output_tokens?: number };
         error?: { message?: string };
@@ -598,6 +631,8 @@ export const PROVIDERS: Record<string, ProviderAdapter> = {
         // already emitted by message_start and is preserved by the consumer's
         // Object.assign merge. Cast keeps that runtime shape (no `input` key).
         out.usage = ({ output: json.usage.output_tokens || 0 } as StreamEvent["usage"]);
+      if (json.type === "message_delta" && json.delta?.stop_reason === "max_tokens")
+        out.truncated = true;
       if (json.type === "error")
         out.error = json.error?.message || "stream error";
       return out;

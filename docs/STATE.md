@@ -41,13 +41,8 @@ plan is **retained, not yet archived**, because G6 is still open — plans end a
 deleted, and no ledger row cites its path, so dropping G6 is all that stands between it and
 disposal.
 
-Standing harness: **AMH v14.0.0** — `amh.conf` holds every setting, `CLAUDE.md` the rules and
-`docs/RUNBOOK.md` the playbooks (session discipline, the ladder, working-memory compression,
-the review protocols, supply chain, the leaked-credential incident). `docs/LEDGER.md` is the
-live ledger volume: permanent memory and retrieval storage (grep one row, never read a volume
-whole). Verification is `scripts/ladder.sh`, which reports every failure, so read past the
-first `FAIL`. Playwright e2e is **not** a rung: separate CI job, locally needs `PW_CHROMIUM`.
-Real-provider / on-device behavior is owner-verified.
+Standing harness: **AMH v14.0.0** (`amh.conf`), with the rules in `CLAUDE.md`, the playbooks
+in `docs/RUNBOOK.md` and `docs/LEDGER.md` as the live ledger volume.
 
 ## Owner queue
 
@@ -70,9 +65,11 @@ Real-provider / on-device behavior is owner-verified.
 **Incoming findings:** (none — the three from the G-track reviews were triaged by the
 owner 2026-09-05; outcomes below.)
 
-**Owner-verified only** (no rung reaches these, both need a real key over a long session):
-whether the continuity rules fire at a useful rate against a live GM, and whether the
-story ledger holds continuity past a history prune at turn 40+.
+**Owner-verified only** (no rung reaches these, all need a real key):
+whether the continuity rules fire at a useful rate against a live GM, whether the
+story ledger holds continuity past a history prune at turn 40+, and whether live OpenAI
+and Gemini models other than `gemini-3.8-flash` accept D-032's light-thinking hint (a
+rejection costs one memoised retry, not a failed turn).
 
 ## Decided non-items
 
@@ -121,87 +118,13 @@ story ledger holds continuity past a history prune at turn 40+.
 One line per shipped change or completed unit (newest first). Detail lives in git; the
 durable lessons live in `docs/LEDGER.md`.
 
-- 2026-12-04 — **Dependabot monthly + fully grouped; Gemini 4 Neon/Hydrogen catalogued.**
-  Owner asked for grouped, monthly dependency updates: npm majors now share an `npm-major`
-  group (`typescript` excluded while its 7.x is upstream-blocked, so it can't hold the group
-  red) and security updates share `npm-security`. `gemini-4-neon` / `gemini-4-hydrogen` added
-  as paid after confirming the native ids in Google's model docs and on OpenRouter.
-
-- 2026-11-05 — **Model catalogue refresh + `check-models` candidate truncation fixed.** The
-  detector capped candidates at 8 per vendor in alphabetical order with no notice, which hid
-  the gpt-6/6.1 family and led a scheduled refresh to report "nothing new". Candidates are
-  now sorted newest first; any released after the newest tracked model is marked NEWER and
-  never capped; older ones show a hidden count (`--limit N`, `0` = all); `--json` is uncapped.
-
-- 2026-09-12 — **Vitest 5 coupled upgrade.** `vitest` and `@vitest/coverage-v8` moved to
-  5.0.0 together because the coverage provider's Vitest 5 peer requirement made Dependabot
-  PR #235's isolated bump unresolvable. TypeScript 7 remains upstream-blocked by
-  `typescript-eslint`'s peer range and was not forced.
-
-- 2026-09-06 — **Two CodeQL warnings on `main` closed, both in test code.** The
-  connect-src wildcard matcher in `tts-adapters.test.tsx` escaped only `.` before building
-  its regex, so any other metacharacter in a declared origin would have reached the pattern
-  — literal segments are now escaped whole and only the `*` separators become pattern. The
-  BYOB proxy e2e asserted `decodeURIComponent(url).includes("api.openai.com")`, which a path
-  or neighbouring param could satisfy; it now parses `?target=` and compares the hostname,
-  which is also the stronger assertion. No runtime code changed. Ladder green; the proxy spec
-  run locally with `PW_CHROMIUM`.
-
-- 2026-09-06 — **Rule review of the split: 13 findings, all triaged.** The worst were mine to
-  own: the relocated rule-review scope list said "this file" and so had quietly stopped covering
-  `CLAUDE.md`; the leaked-credential protocol had no pointer from the constitution at all; and
-  the new guard passed on a pointer that had been destroyed, three times over, until it matched
-  the pointer's *form* rather than its words. Verbatim relocation is not referent-safe — D-030.
-  Numbers corrected (1030/1151/~160 B per sentence). Owner-overturned rows now carry correction
-  pointers to D-028; the spent grant moved to D-029.
-
-- 2026-09-06 — **`docs/RUNBOOK.md` split out of the constitution** (owner's call). `CLAUDE.md`
-  had reached 616 lines; it is now 365 and states rules only, with the playbooks moved verbatim
-  to a 323-line runbook and a pointer left at every seam. New repo-local guard
-  `scripts/guards/doc-navigation.sh` fails on a missing destination heading OR a deleted
-  pointer, in both directions, and was proven to fail before being trusted.
-
-- 2026-09-06 — **Owner review of the 14.0.0 upgrade.** `LEDGER_ROW_CHAR_CAP` settled at
-  **1400** — not the old 800 (which rejects a sentence-compliant 1029-byte row on bytes and
-  restores the shave reflex) and not the shipped 2000 (which could not honestly be promised to
-  stay a ceiling). The 2026-09-05 fork-deciding grant is recorded as spent and ruled never
-  durable. One review finding reported fixed the day before was not: the edit silently no-opped
-  — D-027, now fixed for real.
-
-- 2026-09-05 — **AMH 4.2.0 → 14.0.0**, twenty-one releases in one pass. Five shipped scripts
-  + manifest replaced; `amh.conf` gained `STATE_COMPRESS_TO_SENTENCES=50` and
-  `LEDGER_ROW_SENTENCE_CAP=6` and returned `LEDGER_ROW_CHAR_CAP` to 2000; `.gitattributes`
-  seeded (10.4.0 — without it a CRLF checkout will not run the ladder at all on macOS/Linux);
-  six private-key `Read()` denies and the `Task` spawn advisory wired; the git-native pre-push
-  rail installed. Prose: the constitution took the states-it-now rule, coverage-before-absence,
-  the plan-lifecycle and ledger-immutability rules, CI triage, and a new **Working-memory
-  compression** section; STATE's preambles became pointers and `Current state` was audited for
-  world-controlled claims (14.0.0). History relocated to D-021…D-023; lessons D-024, D-025.
-
-- 2026-09-05 — **Load-save/abort race closed.** `submit` and `beginAdventure` awaited the
-  ambience warm-up *before* assigning `abortRef.current`, so a save loaded in that window
-  found nothing to cancel and was clobbered by the turn resuming over it. The warm-up now
-  runs after the abort ref, with an aborted check behind it. Not theoretical: the first
-  call per session fetches a ~33 kB lazy chunk and `setLoading(true)` landed only after
-  it, so turn one on a cold cache showed nothing busy. Vectored.
-- 2026-09-05 — **Owner queue cleared to two items.** All three Incoming findings triaged
-  and moved to Decided non-items — the list is empty for the first time this plan. PR #221
-  was already merged (its own `Check:` grepped commit subjects and said "still open"
-  regardless: 14.0.0's *working-memory-is-tree-relative* defect, live), and the
-  server-side rails are **done** — branch protection + secret-scanning push protection.
-- 2026-09-05 — **G1–G5, the whole G-track** of the in-game plan: `StoryLedger` as the
-  story's permanent tier (append-only, capped, rolling into a frozen chronicle, carried by
-  save schema v2), its producer and per-turn prompt block, `checkContinuity`'s four
-  advisory rules over the state diff — structural drift only, never semantic
-  contradiction — and a player surface that folds a finding until asked for, since one can
-  point at a spoiler. Glue reviewed at every step (9, 8, 7, then 5 findings); lessons
-  D-018, D-019, D-020. The plan's fifth rule (ending integrity) was dropped, not built:
-  `EndingSchema` already nulls anything invalid.
-- 2026-08-30 → 07-18 — **Everything before the in-game plan, folded.** Four
-  model-catalogue refreshes (#227, #224, #219, one more; image/TTS unchanged, wiki
-  synced). The harness: v1.8 hand-rolled (07-18, hardened 07-25) → AMH v2.1.0 at `light`
-  (07-27) → v4.2.0 (08-09), plus `LEDGER_ROW_CHAR_CAP` 2000→**800** that day (new rows
-  only; reversed on the 14.0.0 upgrade).
-  Rule-reviewed at each step; lessons D-008 → D-016. Alongside: the `@eslint/js` 10 lint
-  fallout cleared at source, `docs/dependabot-triage.md`, and Gemini `temperature`
-  omitted for 3.5+ models (deprecated there).
+- 2026-12-04 — **Reasoning budgets (D-032):** Gemini 2.5+ and OpenAI reasoning models get
+  thinking headroom on every cap and a light-thinking hint on prose calls, inline `<think>`
+  blocks are stripped, and a capped narration stream now offers Continue.
+- 2026-11-05 → 12-04 — catalogue refreshes (`check-models` candidates newest first, NEWER
+  never capped), Gemini 4 Neon/Hydrogen, Dependabot monthly and fully grouped.
+- 2026-09-05 → 09-12 — AMH 4.2.0 → 14.0.0 and its owner review (D-021…D-029), the
+  `docs/RUNBOOK.md` split and its rule review (D-030), the G1–G5 in-game memory track
+  (D-018…D-020), the load-save/abort race, two CodeQL test-code fixes, Vitest 5.
+- 2026-07-18 → 08-30 — harness v1.8 → AMH v4.2.0 (D-008…D-016), catalogue refreshes, the
+  `@eslint/js` 10 fallout, Gemini `temperature` omitted for 3.5+ (D-001).

@@ -105,6 +105,30 @@ export const normalizeChatMessages = (sys: string, msgs: ChatMessage[]): ChatMes
   } as ChatMessage))
 ];
 
+// Some OpenAI-compatible servers (Qwen on Groq/Cerebras, Ollama, LM Studio)
+// inline a reasoning model's chain of thought in `content` as <think>…</think>,
+// sometimes with the opening tag dropped. None of it is the answer. D-032.
+const THINK_OPEN = /<think(?:ing)?>/i;
+const THINK_CLOSE = /<\/think(?:ing)?>/i;
+export const stripThinkBlocks = (text: string): string => {
+  let out = text.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "");
+  const close = THINK_CLOSE.exec(out);
+  if (close) out = out.slice(close.index + close[0].length);
+  const open = out.search(THINK_OPEN);
+  if (open !== -1) out = out.slice(0, open);
+  return out.replace(/^\s+/, "");
+};
+
+// The visible text of a stream so far: think blocks removed, and a trailing
+// fragment that could still grow into an opening tag held back until it can't.
+export const streamVisibleText = (raw: string): string => {
+  const visible = stripThinkBlocks(raw);
+  const lt = visible.lastIndexOf("<");
+  if (lt !== -1 && "<thinking>".startsWith(visible.slice(lt).toLowerCase()))
+    return visible.slice(0, lt);
+  return visible;
+};
+
 export const extractChatText = (data: unknown): string => {
   const d = data as ChatResponse;
   const chunks: string[] = [];
@@ -115,8 +139,8 @@ export const extractChatText = (data: unknown): string => {
     else
       chunks.push(normalizeContent(content));
   }
-  return chunks.join(`
-`).trim();
+  return stripThinkBlocks(chunks.join(`
+`)).trim();
 };
 
 export const sseEventData = (rawEvent: string): string => {
@@ -135,7 +159,7 @@ export const parseChatStreamEvent = (rawEvent: string): StreamEvent | null => {
   if (!data || data === "[DONE]")
     return null;
   let json: {
-    choices?: Array<{ delta?: { content?: unknown } }>;
+    choices?: Array<{ delta?: { content?: unknown }; finish_reason?: unknown }>;
     usage?: { prompt_tokens?: number; input_tokens?: number; completion_tokens?: number; output_tokens?: number };
     error?: { message?: string };
   };
@@ -148,6 +172,8 @@ export const parseChatStreamEvent = (rawEvent: string): StreamEvent | null => {
   const delta = json.choices?.[0]?.delta?.content;
   if (typeof delta === "string" && delta)
     out.text = delta;
+  if (json.choices?.[0]?.finish_reason === "length")
+    out.truncated = true;
   if (json.usage)
     out.usage = {
       input: json.usage.prompt_tokens || json.usage.input_tokens || 0,
