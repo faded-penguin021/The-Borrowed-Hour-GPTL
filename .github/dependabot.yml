@@ -1,4 +1,4 @@
-# Grouped weekly dependency updates. Every PR this produces is an explicit,
+# Grouped monthly dependency updates. Every PR this produces is an explicit,
 # reviewable dependency-change event (CLAUDE.md supply-chain rule 2); CI runs
 # the supply-chain guard (scripts/check-supply-chain.mjs) against each one.
 version: 2
@@ -6,17 +6,28 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 3
     groups:
       npm-minor-and-patch:
         update-types: ["minor", "patch"]
-    # Majors arrive as individual PRs so breaking changes are reviewed alone.
+      # Majors land together in their own PR, kept apart from minor/patch so
+      # breaking changes are reviewed on their own. typescript is excluded while
+      # its 7.x major is upstream-blocked (docs/STATE.md Owner queue): grouped,
+      # it would hold every other major red until typescript-eslint catches up.
+      npm-major:
+        update-types: ["major"]
+        exclude-patterns: ["typescript"]
+      # Security updates ignore the schedule; group them so one advisory round
+      # is one PR instead of one per package.
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     groups:
       actions:
         patterns: ["*"]

@@ -57,7 +57,7 @@ const normalizeClaudeMessages = (msgs: ChatMessage[]): Array<{ role: string; con
   content: normalizeContent(m.content)
 }));
 
-// checked: 2026-11-25
+// checked: 2026-12-04
 export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
   gemini: {
     name: "Gemini",
@@ -66,6 +66,8 @@ export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
     metaName: "gemini-api-key",
     models: [
       { id: "gemini-4-argon", tier: "paid" },
+      { id: "gemini-4-neon", tier: "paid" },
+      { id: "gemini-4-hydrogen", tier: "paid" },
       { id: "gemini-3.8-flash", tier: "free" },
       { id: "gemini-3.5-flash-lite", tier: "free" }
     ]
