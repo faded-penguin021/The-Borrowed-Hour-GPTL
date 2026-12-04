@@ -45,6 +45,23 @@ describe("checkProviderHealth ping", () => {
     expect(body.temperature).toBeUndefined();
     expect(body.max_tokens).toBe(16);
   });
+
+  it("sends no reasoning hint or headroom to a thinking model (D-032)", async () => {
+    (window as unknown as Record<string, string>).GEMINI_API_KEY = "k";
+    (window as unknown as Record<string, string>).OPENAI_API_KEY = "k";
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => "" });
+    vi.stubGlobal("fetch", fetchMock);
+    await checkProviderHealth("gemini", "gemini-3.8-flash");
+    await checkProviderHealth("openai", "gpt-6.2-sol");
+    const gemini = JSON.parse((fetchMock.mock.calls[0][1] as { body: string }).body);
+    const openai = JSON.parse((fetchMock.mock.calls[1][1] as { body: string }).body);
+    expect(gemini.generationConfig.thinkingConfig).toBeUndefined();
+    expect(gemini.generationConfig.maxOutputTokens).toBe(16);
+    expect(openai.reasoning).toBeUndefined();
+    expect(openai.max_output_tokens).toBe(16);
+    delete (window as unknown as Record<string, unknown>).GEMINI_API_KEY;
+    delete (window as unknown as Record<string, unknown>).OPENAI_API_KEY;
+  });
 });
 
 describe("checkProviderHealth via BYOB proxy", () => {

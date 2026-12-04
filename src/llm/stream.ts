@@ -110,23 +110,35 @@ export const normalizeChatMessages = (sys: string, msgs: ChatMessage[]): ChatMes
 // sometimes with the opening tag dropped. None of it is the answer. D-032.
 const THINK_OPEN = /<think(?:ing)?>/i;
 const THINK_CLOSE = /<\/think(?:ing)?>/i;
-export const stripThinkBlocks = (text: string): string => {
-  let out = text.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "");
-  const close = THINK_CLOSE.exec(out);
-  if (close) out = out.slice(close.index + close[0].length);
+const LEADING_THINK = /^\s*<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>\s*/i;
+const THINK_BLOCK = /<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi;
+
+// Tagged blocks only, and nothing else touched: every result is a prefix of
+// the result for any longer input, which is what lets a stream emit it. D-033.
+export const removeThinkBlocks = (text: string): string => {
+  const out = text.replace(LEADING_THINK, "").replace(THINK_BLOCK, "");
   const open = out.search(THINK_OPEN);
-  if (open !== -1) out = out.slice(0, open);
-  return out.replace(/^\s+/, "");
+  return open === -1 ? out : out.slice(0, open);
 };
 
-// The visible text of a stream so far: think blocks removed, and a trailing
-// fragment that could still grow into an opening tag held back until it can't.
+// Whole responses can also be judged on an orphan closing tag (reasoning whose
+// opening tag the server dropped). A stream cannot: by the time the tag
+// arrives the reasoning before it has already been shown.
+export const stripThinkBlocks = (text: string): string => {
+  const out = removeThinkBlocks(text);
+  const close = THINK_CLOSE.exec(out);
+  return close ? out.slice(close.index + close[0].length).replace(/^\s+/, "") : out;
+};
+
+// The visible text of a stream so far: tagged blocks removed, and anything
+// that could still turn out to be one — a trailing fragment of an opening
+// tag, or a whitespace-only lead-in to a first block — held back.
 export const streamVisibleText = (raw: string): string => {
-  const visible = stripThinkBlocks(raw);
+  let visible = removeThinkBlocks(raw);
   const lt = visible.lastIndexOf("<");
   if (lt !== -1 && "<thinking>".startsWith(visible.slice(lt).toLowerCase()))
-    return visible.slice(0, lt);
-  return visible;
+    visible = visible.slice(0, lt);
+  return visible.trim() ? visible : "";
 };
 
 export const extractChatText = (data: unknown): string => {

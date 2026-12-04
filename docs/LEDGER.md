@@ -348,3 +348,10 @@
   MAX_TOKENS). Gemini 2.5+ and OpenAI reasoning models therefore get fixed headroom on every cap
   and a light-thinking hint on prose calls, memoised off for a model that 400s on it; inline
   `<think>` blocks from OpenAI-compatible servers are stripped; a capped stream is reported.
+
+- D-033 [cited]: Two glue bug classes from D-032's review. A filter over streamed text must be
+  prefix-monotone — each view a prefix of every later one — or the player keeps text the final
+  value retracts, and `continueNarration`, which rebuilds from deltas, saves it; so a judgement
+  that needs the whole response (an orphan closing tag) runs only on whole responses. And
+  cancelling a `ReadableStream` reader resolves the pending `read()` as `done` rather than
+  rejecting, so a watchdog that cancels must be checked after the read loop, not only in `catch`.

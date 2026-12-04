@@ -131,6 +131,50 @@ describe("gemini thinking (D-032)", () => {
     delete (window as unknown as Record<string, unknown>).GEMINI_API_KEY;
   });
 
+  it("drops the hint on the streaming path too, and remembers it there", async () => {
+    const { client, fetchMock } = makeClient();
+    fetchMock
+      .mockResolvedValueOnce(errResponse(400, "thinking_level is not supported for this model"))
+      .mockResolvedValueOnce(sseResponse([{ candidates: [{ content: { parts: [{ text: "Prose." }] }, finishReason: "STOP" }] }]));
+    await expect(
+      client.streamAPI("sys", [{ role: "user", content: "hi" }], GEMINI, 1200, 0.8, new AbortController().signal, () => {})
+    ).resolves.toBe("Prose.");
+    expect(bodyOf(fetchMock.mock.calls[0]).generationConfig.thinkingConfig).toEqual({ thinkingLevel: "low" });
+    expect(bodyOf(fetchMock.mock.calls[1]).generationConfig.thinkingConfig).toBeUndefined();
+  });
+
+  it("does not blame the hint for a 400 on a request that carried none", async () => {
+    const { client, fetchMock } = makeClient();
+    fetchMock.mockResolvedValue(errResponse(400, "thinking budget is invalid"));
+    await expect(
+      client.callAPI("sys", [{ role: "user", content: "hi" }], true, GEMINI, 100, 0.7)
+    ).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a stalled stream as an error with its partial, not as finished prose", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { client, fetchMock } = makeClient();
+      const first = new TextEncoder().encode(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: "You call down" }] } }] })}\n\n`);
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        body: new ReadableStream({ start(c) { c.enqueue(first); } })
+      });
+      const pending = client
+        .streamAPI("sys", [{ role: "user", content: "hi" }], GEMINI, 1200, 0.8, new AbortController().signal, () => {})
+        .catch((e) => e);
+      await vi.advanceTimersByTimeAsync(61000);
+      const err = await pending;
+      expect(err).toBeInstanceOf(BorrowedError);
+      expect((err as BorrowedError).detail).toMatch(/went silent/);
+      expect((err as { partial?: string }).partial).toBe("You call down");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("drops thinkingLevel after a 400 naming it, then omits it up front", async () => {
     const { client, fetchMock } = makeClient();
     fetchMock
@@ -195,5 +239,22 @@ describe("chat-completions stream withholds inline reasoning (D-032)", () => {
       client.streamAPI("sys", [{ role: "user", content: "hi" }], ENGINE, 1200, 0.8, new AbortController().signal, (d) => deltas.push(d))
     ).resolves.toBe("You wake in the ring.");
     expect(deltas.join("")).toBe("You wake in the ring.");
+  });
+
+  it("passes a continuation's leading whitespace through, so it does not glue onto the partial", async () => {
+    const { client, fetchMock } = makeClient();
+    const bytes = new TextEncoder().encode(
+      ["\n\n", "She turns."].map((c) => `data: ${JSON.stringify({ choices: [{ delta: { content: c } }] })}\n\n`).join("")
+    );
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      body: new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } })
+    });
+    const deltas: string[] = [];
+    await expect(
+      client.streamAPI("sys", [{ role: "user", content: "hi" }], ENGINE, 700, 0.8, new AbortController().signal, (d) => deltas.push(d))
+    ).resolves.toBe("\n\nShe turns.");
+    expect(deltas.join("")).toBe("\n\nShe turns.");
   });
 });

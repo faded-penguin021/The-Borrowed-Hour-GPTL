@@ -334,10 +334,13 @@ export const checkProviderHealth = async (id: ProviderId, model?: string, proxyU
     // maxTokens 16 is the OpenAI Responses floor for max_output_tokens;
     // temperature is omitted because current Anthropic/OpenAI flagships reject
     // the parameter with a 400 — either would fail the ping with a valid key.
+    // No reasoning hint or headroom either (D-032): a model that rejects the
+    // hint still plays, and a ping must not be allowed to think for seconds.
     const request = provider.buildRequest({
       sys: "Reply with exactly: ok",
       msgs: [{ role: "user", content: "Ping." }],
-      useTool: false, model: testModel, maxTokens: 16, tool: null, apiKey
+      useTool: false, model: testModel, maxTokens: 16, tool: null, apiKey,
+      skipReasoningHint: true, bareCap: true
     });
     applyProxyToRequest(request, proxyUrl);
     const controller = new AbortController();
@@ -370,12 +373,12 @@ export const PROVIDERS: Record<string, ProviderAdapter> = {
   openai: {
     toolUse: true,
     retryable: new Set([408, 409, 429, 500, 502, 503, 504]),
-    buildRequest({ sys, msgs, useTool, model, maxTokens, temperature, tool, apiKey, skipReasoningHint }: BuildRequestParams): ProviderRequest {
+    buildRequest({ sys, msgs, useTool, model, maxTokens, temperature, tool, apiKey, skipReasoningHint, bareCap }: BuildRequestParams): ProviderRequest {
       const reasons = openaiReasons(model);
       const body: Record<string, unknown> = {
         model,
         input: normalizeOpenAIMessages(sys, msgs),
-        max_output_tokens: reasons && maxTokens !== undefined ? maxTokens + REASONING_HEADROOM : maxTokens
+        max_output_tokens: reasons && !bareCap && maxTokens !== undefined ? maxTokens + REASONING_HEADROOM : maxTokens
       };
       if (temperature !== undefined)
         body.temperature = temperature;
@@ -459,10 +462,10 @@ export const PROVIDERS: Record<string, ProviderAdapter> = {
   gemini: {
     toolUse: true,
     retryable: new Set([408, 409, 429, 500, 502, 503, 504]),
-    buildRequest({ sys, msgs, useTool, model, maxTokens, temperature, tool, apiKey, skipReasoningHint }: BuildRequestParams): ProviderRequest {
+    buildRequest({ sys, msgs, useTool, model, maxTokens, temperature, tool, apiKey, skipReasoningHint, bareCap }: BuildRequestParams): ProviderRequest {
       const thinks = geminiThinks(model);
       const generationConfig: Record<string, unknown> = {
-        maxOutputTokens: thinks && maxTokens !== undefined ? maxTokens + REASONING_HEADROOM : maxTokens
+        maxOutputTokens: thinks && !bareCap && maxTokens !== undefined ? maxTokens + REASONING_HEADROOM : maxTokens
       };
       if (temperature !== undefined && !geminiIgnoresSampling(model))
         generationConfig.temperature = temperature;
@@ -495,9 +498,9 @@ export const PROVIDERS: Record<string, ProviderAdapter> = {
         total: u.totalTokenCount || 0
       });
     },
-    buildStreamRequest({ sys, msgs, model, maxTokens, temperature, apiKey }: BuildRequestParams): ProviderRequest {
-      const request = this.buildRequest({ sys, msgs, useTool: false, model, maxTokens, temperature, tool: GM_TOOL, apiKey });
-      request.url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
+    buildStreamRequest(params: BuildRequestParams): ProviderRequest {
+      const request = this.buildRequest({ ...params, useTool: false, tool: GM_TOOL });
+      request.url = `https://generativelanguage.googleapis.com/v1beta/models/${params.model}:streamGenerateContent?alt=sse`;
       return request;
     },
     parseStreamEvent(rawEvent: string): StreamEvent | null {

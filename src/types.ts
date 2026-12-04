@@ -262,6 +262,7 @@ export interface BuildRequestParams {
   cacheBreakpoint?: number;
   cacheKey?: string;
   skipReasoningHint?: boolean;
+  bareCap?: boolean;
 }
 
 export interface ProviderRequest {

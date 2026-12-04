@@ -3,7 +3,7 @@ import { PROVIDERS, PROVIDER_META, getProviderKey, applyProxyToRequest } from ".
 import { GM_TOOL } from "./tools";
 import { scrubSecrets, extractApiErrorMessage, BorrowedError, httpStatusHint } from "./errors";
 import { createRateLimiter } from "./rateLimiter";
-import { stripThinkBlocks, streamVisibleText } from "./stream";
+import { removeThinkBlocks, streamVisibleText } from "./stream";
 import { dlog } from "../debug/debugLog";
 
 interface UsageData {
@@ -77,10 +77,10 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
   // thinkingLevel, OpenAI reasoning.effort — D-032): the request is still
   // sound without it, only heavier on thinking.
   const reasoningHintRejected = new Set<string>();
-  const rejectsReasoningHint = (providerId: string, status: number, body: string | null) =>
-    status === 400 && (
-      (providerId === "gemini" && /thinking/i.test(body || "")) ||
-      (providerId === "openai" && /reasoning/i.test(body || "")));
+  const sentReasoningHint = (body: Record<string, unknown>): boolean =>
+    !!body.reasoning || !!(body.generationConfig as { thinkingConfig?: unknown } | undefined)?.thinkingConfig;
+  const rejectsReasoningHint = (body: Record<string, unknown>, status: number, errBody: string | null) =>
+    status === 400 && sentReasoningHint(body) && /thinking|reasoning/i.test(errBody || "");
 
   const callAPI = async (sys: string, msgs: ChatMessage[], useTool = false, engine: EngineConfig = getDefaultEngine(), maxTokens = 3000, temperature = 0.6, signal: AbortSignal | null = null, tool: ToolDefinition = GM_TOOL, cacheBreakpoint?: number, cacheKey?: string): Promise<string> => {
     await limiter.acquire(signal ?? undefined);
@@ -142,10 +142,10 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
           attempt--;
           continue;
         }
-        if (!skipReasoningHint && rejectsReasoningHint(providerId, res.status, lastBodySnippet)) {
+        if (!skipReasoningHint && rejectsReasoningHint(request.body, res.status, lastBodySnippet)) {
           skipReasoningHint = true;
           reasoningHintRejected.add(`${providerId}:${model}`);
-          lastErr = new BorrowedError("The hour falters.", `${meta.name} rejected thinkingLevel for this model; retrying without it.`);
+          lastErr = new BorrowedError("The hour falters.", `${meta.name} rejected the light-thinking hint for this model; retrying without it.`);
           res = null;
           attempt--;
           continue;
@@ -266,10 +266,10 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
           attempt--;
           continue;
         }
-        if (!skipReasoningHint && rejectsReasoningHint(providerId, res.status, bodySnippet)) {
+        if (!skipReasoningHint && rejectsReasoningHint(request.body, res.status, bodySnippet)) {
           skipReasoningHint = true;
           reasoningHintRejected.add(`${providerId}:${model}`);
-          lastErr = new BorrowedError("The hour falters.", `${meta.name} rejected thinkingLevel for this model; retrying without it.`);
+          lastErr = new BorrowedError("The hour falters.", `${meta.name} rejected the light-thinking hint for this model; retrying without it.`);
           attempt--;
           continue;
         }
@@ -343,10 +343,11 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
             handleEvent(rawEvent);
           }
         }
+        // A stall cancels the reader, which ends read() as `done` rather than
+        // rejecting it — without this a stalled stream returned as finished. D-033.
+        if (stalled) throw new Error("stream stalled");
         handleEvent(buffer);
-        const finalText = stripThinkBlocks(raw);
-        emitVisible(finalText);
-        full = finalText;
+        emitVisible(removeThinkBlocks(raw));
       } catch (e) {
         try { reader.cancel(); } catch {}
         const caught = e as ThrownError;
@@ -370,8 +371,9 @@ export function createLLMClient({ getDefaultEngine, onUsage, getProxyUrl }: {
       // A capped stream stops mid-sentence; surface it with the partial so the
       // game offers to continue instead of finalizing a cut-off passage.
       if (truncated) {
-        const err: BorrowedError & { partial?: string } = new BorrowedError("The hour falters.", `The ${meta.name} narration hit its output limit (${maxTokens} tokens) before it finished.`);
+        const err: BorrowedError & { partial?: string; truncated?: boolean } = new BorrowedError("The hour falters.", `The ${meta.name} narration hit its output limit (${maxTokens} tokens) before it finished.`);
         err.partial = full;
+        err.truncated = true;
         throw err;
       }
       return full;

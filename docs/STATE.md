@@ -120,7 +120,9 @@ durable lessons live in `docs/LEDGER.md`.
 
 - 2026-12-04 — **Reasoning budgets (D-032):** Gemini 2.5+ and OpenAI reasoning models get
   thinking headroom on every cap and a light-thinking hint on prose calls, inline `<think>`
-  blocks are stripped, and a capped narration stream now offers Continue.
+  blocks are stripped, and a capped narration stream now offers Continue. Glue review: 5
+  findings plus a pre-existing stall bug (a stalled stream returned as finished), all fixed
+  with tests (D-033).
 - 2026-11-05 → 12-04 — catalogue refreshes (`check-models` candidates newest first, NEWER
   never capped), Gemini 4 Neon/Hydrogen, Dependabot monthly and fully grouped.
 - 2026-09-05 → 09-12 — AMH 4.2.0 → 14.0.0 and its owner review (D-021…D-029), the

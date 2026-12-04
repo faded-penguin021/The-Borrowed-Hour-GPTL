@@ -51,6 +51,9 @@ export function useReveal({ streamAPI, getEngine }: RevealDeps) {
     } catch (e) {
       if (controller.signal.aborted) return;
       if (e instanceof BorrowedError && e.detail === "Request cancelled by the player.") return;
+      // A capped reveal keeps what it wrote, as before D-032: there is no
+      // continue path here, so an error would only blame the reader.
+      if ((e as { truncated?: boolean }).truncated) return;
       setRevealError(formatError(e));
     } finally {
       if (abortRef.current === controller) {
