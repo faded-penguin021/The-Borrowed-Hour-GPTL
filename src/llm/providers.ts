@@ -57,7 +57,7 @@ const normalizeClaudeMessages = (msgs: ChatMessage[]): Array<{ role: string; con
   content: normalizeContent(m.content)
 }));
 
-// checked: 2026-12-02
+// checked: 2026-11-25
 export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
   gemini: {
     name: "Gemini",
@@ -76,6 +76,7 @@ export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
     windowKey: "OPENAI_API_KEY",
     metaName: "openai-api-key",
     models: [
+      { id: "gpt-6.2-astra", tier: "paid" },
       { id: "gpt-6.2-sol", tier: "paid" },
       { id: "gpt-6.1-sol", tier: "paid" },
       { id: "gpt-6.1-terra", tier: "paid" },
@@ -115,6 +116,7 @@ export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
     windowKey: "QWEN_API_KEY",
     metaName: "qwen-api-key",
     models: [
+      { id: "qwen4-max", tier: "paid" },
       { id: "qwen3.8-max", tier: "paid" },
       { id: "qwen3.8-flash", tier: "paid" },
       { id: "qwen-plus", tier: "paid" },
