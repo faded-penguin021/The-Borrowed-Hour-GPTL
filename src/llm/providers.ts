@@ -78,7 +78,7 @@ const normalizeClaudeMessages = (msgs: ChatMessage[]): Array<{ role: string; con
   content: normalizeContent(m.content)
 }));
 
-// checked: 2026-12-16
+// checked: 2026-12-23
 export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
   gemini: {
     name: "Gemini",
@@ -117,7 +117,9 @@ export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
     models: [
       { id: "claude-fable-5-2", tier: "paid" },
       { id: "claude-fable-5-1", tier: "paid" },
+      { id: "claude-opus-5-6", tier: "paid" },
       { id: "claude-opus-5-5", tier: "paid" },
+      { id: "claude-sonnet-5-6", tier: "paid" },
       { id: "claude-sonnet-5-5", tier: "paid" },
       { id: "claude-sonnet-5", tier: "paid" },
       { id: "claude-haiku-5-5", tier: "paid" },
@@ -203,6 +205,8 @@ export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
       { id: "google/gemma-4-31b-it:free", tier: "free" },
       { id: "anthropic/claude-fable-5.2", tier: "paid" },
       { id: "anthropic/claude-fable-5.1", tier: "paid" },
+      { id: "anthropic/claude-opus-5.6", tier: "paid" },
+      { id: "anthropic/claude-sonnet-5.6", tier: "paid" },
       { id: "openai/gpt-6.3-astra", tier: "paid" },
       { id: "openai/gpt-6.2-sol", tier: "paid" },
       { id: "openai/gpt-6.1-terra", tier: "paid" },
